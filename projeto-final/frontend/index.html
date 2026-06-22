@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Serviço de Redes — Cadastro de Aparelhos</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    background: #f4f6f8;
+    margin: 0;
+    padding: 32px;
+    color: #222;
+  }
+  .container { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  p.subtitle { color: #666; margin-top: 0; margin-bottom: 24px; }
+
+  form {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 24px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr auto;
+    gap: 12px;
+    align-items: end;
+  }
+  form .field { display: flex; flex-direction: column; }
+  label { font-size: 13px; margin-bottom: 4px; color: #444; }
+  input, select {
+    padding: 8px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 14px;
+  }
+  button {
+    padding: 9px 16px;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover { background: #1d4ed8; }
+  button.danger { background: #dc2626; padding: 6px 10px; font-size: 12px; }
+  button.danger:hover { background: #b91c1c; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid #eee;
+    font-size: 14px;
+  }
+  th { background: #f0f2f5; font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+
+  #status { font-size: 13px; color: #888; margin-top: 8px; }
+  .empty { padding: 20px; text-align: center; color: #999; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Cadastro de Aparelhos de Rede</h1>
+  <p class="subtitle">Gerenciamento de dispositivos via API REST (GET / POST / PUT / DELETE)</p>
+
+  <form id="device-form">
+    <div class="field">
+      <label for="nome">Nome</label>
+      <input type="text" id="nome" placeholder="Switch Core 02" required>
+    </div>
+    <div class="field">
+      <label for="ip">IP</label>
+      <input type="text" id="ip" placeholder="10.0.0.5" required>
+    </div>
+    <div class="field">
+      <label for="tipo">Tipo</label>
+      <select id="tipo" required>
+        <option value="Switch">Switch</option>
+        <option value="Roteador">Roteador</option>
+        <option value="Firewall">Firewall</option>
+        <option value="Access Point">Access Point</option>
+        <option value="Servidor">Servidor</option>
+      </select>
+    </div>
+    <button type="submit" id="submit-btn">Adicionar</button>
+  </form>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Nome</th>
+        <th>IP</th>
+        <th>Tipo</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="device-list"></tbody>
+  </table>
+
+  <div id="status">Carregando dispositivos...</div>
+</div>
+
+<script>
+  const API_URL = '/api/devices';
+  const form = document.getElementById('device-form');
+  const tbody = document.getElementById('device-list');
+  const status = document.getElementById('status');
+  const submitBtn = document.getElementById('submit-btn');
+  let editingId = null;
+
+  async function carregarDispositivos() {
+    status.textContent = 'Carregando dispositivos...';
+    try {
+      const resp = await fetch(API_URL);
+      if (!resp.ok) throw new Error('Erro HTTP ' + resp.status);
+      const devices = await resp.json();
+      renderizar(devices);
+      status.textContent = devices.length + ' dispositivo(s) carregado(s).';
+    } catch (err) {
+      status.textContent = 'Erro ao carregar dispositivos: ' + err.message;
+    }
+  }
+
+  function renderizar(devices) {
+    tbody.innerHTML = '';
+    if (devices.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty">Nenhum dispositivo cadastrado.</td></tr>';
+      return;
+    }
+    devices.forEach(d => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${d.id}</td>
+        <td>${d.nome}</td>
+        <td>${d.ip}</td>
+        <td>${d.tipo}</td>
+        <td>
+          <button class="danger" onclick="removerDispositivo(${d.id})">Remover</button>
+        </td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = {
+      nome: document.getElementById('nome').value,
+      ip: document.getElementById('ip').value,
+      tipo: document.getElementById('tipo').value
+    };
+
+    try {
+      let resp;
+      if (editingId) {
+        resp = await fetch(`${API_URL}/${editingId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      } else {
+        resp = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
+      if (!resp.ok) throw new Error('Erro HTTP ' + resp.status);
+
+      form.reset();
+      editingId = null;
+      submitBtn.textContent = 'Adicionar';
+      carregarDispositivos();
+    } catch (err) {
+      status.textContent = 'Erro ao salvar dispositivo: ' + err.message;
+    }
+  });
+
+  async function removerDispositivo(id) {
+    if (!confirm('Remover dispositivo #' + id + '?')) return;
+    try {
+      const resp = await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+      if (!resp.ok) throw new Error('Erro HTTP ' + resp.status);
+      carregarDispositivos();
+    } catch (err) {
+      status.textContent = 'Erro ao remover dispositivo: ' + err.message;
+    }
+  }
+
+  carregarDispositivos();
+</script>
+</body>
+</html>
